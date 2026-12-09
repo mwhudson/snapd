@@ -23,6 +23,26 @@ branding:
 runs:
     using: composite
     steps:
+        - name: Free disk space on the host
+          shell: bash
+          run: |
+            echo "::group::Free disk space"
+            echo "Disk usage before cleanup"
+            df -h /
+            # Remove the largest pre-installed toolchains that are not needed
+            # for running spread with image-garden (about 22GB in total). The
+            # VM images grow on the host disk and smaller runners otherwise run
+            # out of space.
+            sudo rm -rf \
+                /usr/local/lib/android \
+                /usr/share/swift \
+                /usr/share/dotnet || true
+            if command -v docker >/dev/null; then
+                sudo docker image prune --all --force >/dev/null || true
+            fi
+            echo "Disk usage after cleanup"
+            df -h /
+            echo "::endgroup::"
         - name: Inspect the host system
           shell: bash
           run: |
@@ -31,6 +51,8 @@ runs:
             uname -a
             echo "Available memory"
             free -m
+            echo "Available disk space"
+            df -h
             echo "Number of CPU cores"
             nproc
             echo "Group membership"
@@ -79,8 +101,8 @@ runs:
         - name: Install image garden
           shell: bash
           run: |
-            # checkout v0.6.4
-            git clone --revision=e8ae3d5130cf4a3e10937ddd6459a1c7e3f24b0e https://gitlab.com/zygoon/image-garden.git /tmp/image-garden --depth 1
+            # checkout v0.8.0
+            git clone --revision=bc54c775b4b078094c1ad5deb30d32b3e00fef4a https://gitlab.com/zygoon/image-garden.git /tmp/image-garden --depth 1
             sudo make install -C /tmp/image-garden
         - name: Install spread
           shell: bash

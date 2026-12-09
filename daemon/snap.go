@@ -59,7 +59,7 @@ func localSnapInfo(st *state.State, name string) (aboutSnap, error) {
 	defer st.Unlock()
 
 	var snapst snapstate.SnapState
-	err := snapstate.Get(st, name, &snapst)
+	err := snapstate.Get(st, naming.InstanceName(name), &snapst)
 	if err != nil && !errors.Is(err, state.ErrNoState) {
 		return aboutSnap{}, fmt.Errorf("cannot consult state: %v", err)
 	}
@@ -246,6 +246,12 @@ func mapLocal(about aboutSnap, sd clientutil.StatusDecorator) *client.Snap {
 		logger.Noticef("cannot get full app info for snap %q: %v", localSnap.InstanceName(), err)
 	}
 	result.InstalledSize = localSnap.Size
+
+	// build-base is only reported for the installed kernel, as it tells
+	// which base the kernel's initrd was built for
+	if localSnap.Type() == snap.TypeKernel {
+		result.BuildBase = localSnap.BuildBase
+	}
 
 	if icon := snapIcon(localSnap, localSnap.SnapID); icon != "" {
 		result.Icon = icon

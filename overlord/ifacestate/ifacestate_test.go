@@ -61,6 +61,7 @@ import (
 	"github.com/snapcore/snapd/overlord/state"
 	"github.com/snapcore/snapd/overlord/swfeats/swfeatstest"
 	"github.com/snapcore/snapd/release"
+	"github.com/snapcore/snapd/sandbox/apparmor"
 	seccomp_compiler "github.com/snapcore/snapd/sandbox/seccomp"
 	"github.com/snapcore/snapd/snap"
 	"github.com/snapcore/snapd/snap/naming"
@@ -2076,7 +2077,7 @@ func (s *interfaceManagerSuite) TestStaleConnectionsIgnoredInReloadConnections(c
 	c.Assert(logLines[1], Equals, "")
 }
 
-func (s *interfaceManagerSuite) testStaleAutoConnectionsNotRemovedIfSnapBroken(c *C, brokenSnapName string) {
+func (s *interfaceManagerSuite) testStaleAutoConnectionsNotRemovedIfSnapBroken(c *C, brokenSnapName naming.InstanceName) {
 	s.mockIfaces(&ifacetest.TestInterface{InterfaceName: "test"})
 	s.state.Lock()
 	defer s.state.Unlock()
@@ -2089,7 +2090,7 @@ func (s *interfaceManagerSuite) testStaleAutoConnectionsNotRemovedIfSnapBroken(c
 		"other-consumer:plug other-producer:slot": map[string]any{"interface": "test", "auto": true},
 	})
 	sideInfo := &snap.SideInfo{
-		RealName: brokenSnapName,
+		RealName: brokenSnapName.SnapName().String(),
 		Revision: snap.R(1),
 	}
 
@@ -2166,7 +2167,7 @@ func (s *interfaceManagerSuite) TestStaleConnectionsRemoved(c *C) {
 	c.Assert(ifaces.Connections, HasLen, 0)
 }
 
-func (s *interfaceManagerSuite) testStaleConnectionsNotRemovedIfRemainingSnapBroken(c *C, brokenSnapName string) {
+func (s *interfaceManagerSuite) testStaleConnectionsNotRemovedIfRemainingSnapBroken(c *C, brokenSnapName naming.InstanceName) {
 	s.mockIfaces(&ifacetest.TestInterface{InterfaceName: "test"})
 
 	s.state.Lock()
@@ -2175,7 +2176,7 @@ func (s *interfaceManagerSuite) testStaleConnectionsNotRemovedIfRemainingSnapBro
 		"consumer:plug producer:slot": map[string]any{"interface": "test"},
 	})
 	sideInfo := &snap.SideInfo{
-		RealName: brokenSnapName,
+		RealName: brokenSnapName.SnapName().String(),
 		Revision: snap.R(1),
 	}
 
@@ -2387,7 +2388,7 @@ func (s *interfaceManagerSuite) mockSnapInstance(c *C, instanceName, yamlText st
 	defer s.state.Unlock()
 
 	// Put a side info into the state
-	snapstate.Set(s.state, snapInfo.InstanceName().String(), &snapstate.SnapState{
+	snapstate.Set(s.state, snapInfo.InstanceName(), &snapstate.SnapState{
 		Active:      true,
 		Sequence:    snapstatetest.NewSequenceFromSnapSideInfos([]*snap.SideInfo{sideInfo}),
 		Current:     sideInfo.Revision,
@@ -2407,10 +2408,10 @@ func (s *interfaceManagerSuite) mockUpdatedSnap(c *C, yamlText string, revision 
 
 	// Put the new revision (stored in SideInfo) into the state
 	var snapst snapstate.SnapState
-	err := snapstate.Get(s.state, snapInfo.InstanceName().String(), &snapst)
+	err := snapstate.Get(s.state, snapInfo.InstanceName(), &snapst)
 	c.Assert(err, IsNil)
 	snapst.Sequence.Revisions = append(snapst.Sequence.Revisions, sequence.NewRevisionSideState(sideInfo, nil))
-	snapstate.Set(s.state, snapInfo.InstanceName().String(), &snapst)
+	snapstate.Set(s.state, snapInfo.InstanceName(), &snapst)
 
 	return snapInfo
 }
@@ -2441,7 +2442,7 @@ func (s *interfaceManagerSuite) mockLinkComponent(c *C) {
 		// snap must be installed at this point, either just installed by a
 		// previous link-snap task, or it was already installed.
 		var snapst snapstate.SnapState
-		err = snapstate.Get(s.state, snapsup.InstanceName().String(), &snapst)
+		err = snapstate.Get(s.state, snapsup.InstanceName(), &snapst)
 		if err != nil {
 			return err
 		}
@@ -2457,7 +2458,7 @@ func (s *interfaceManagerSuite) mockLinkComponent(c *C) {
 			return fmt.Errorf("internal error while linking component: %w", err)
 		}
 
-		snapstate.Set(s.state, snapsup.InstanceName().String(), &snapst)
+		snapstate.Set(s.state, snapsup.InstanceName(), &snapst)
 
 		return nil
 	}, func(task *state.Task, tomb *tomb.Tomb) error { // undo handler
@@ -2470,7 +2471,7 @@ func (s *interfaceManagerSuite) mockLinkComponent(c *C) {
 		}
 
 		var snapst snapstate.SnapState
-		err = snapstate.Get(s.state, snapsup.InstanceName().String(), &snapst)
+		err = snapstate.Get(s.state, snapsup.InstanceName(), &snapst)
 		if err != nil {
 			return err
 		}
@@ -2486,7 +2487,7 @@ func (s *interfaceManagerSuite) mockLinkComponent(c *C) {
 
 		c.Check(removed, NotNil)
 
-		snapstate.Set(s.state, snapsup.InstanceName().String(), &snapst)
+		snapstate.Set(s.state, snapsup.InstanceName(), &snapst)
 
 		return nil
 	})
@@ -2501,7 +2502,7 @@ func (s *interfaceManagerSuite) addSetupSnapSecurityChangeFromComponent(c *C, sn
 
 	// snap should already be installed if calling this function
 	var snapst snapstate.SnapState
-	err := snapstate.Get(s.state, snapsup.InstanceName().String(), &snapst)
+	err := snapstate.Get(s.state, snapsup.InstanceName(), &snapst)
 	c.Assert(err, IsNil)
 
 	change := s.state.NewChange("test", "")
@@ -2537,7 +2538,7 @@ func (s *interfaceManagerSuite) addSetupSnapSecurityChangeWithOptions(c *C, snap
 
 	if !opts.install {
 		var snapst snapstate.SnapState
-		err := snapstate.Get(s.state, snapsup.InstanceName().String(), &snapst)
+		err := snapstate.Get(s.state, snapsup.InstanceName(), &snapst)
 		c.Assert(err, IsNil)
 		csis = append(csis, snapst.CurrentComponentSideInfos()...)
 	}
@@ -2551,7 +2552,7 @@ func (s *interfaceManagerSuite) addSetupSnapSecurityChangeWithOptions(c *C, snap
 		s.state.Lock()
 		defer s.state.Unlock()
 		var snapst snapstate.SnapState
-		err := snapstate.Get(s.state, snapsup.InstanceName().String(), &snapst)
+		err := snapstate.Get(s.state, snapsup.InstanceName(), &snapst)
 		if err != nil && !errors.Is(err, state.ErrNoState) {
 			return err
 		}
@@ -2565,7 +2566,7 @@ func (s *interfaceManagerSuite) addSetupSnapSecurityChangeWithOptions(c *C, snap
 			c.Check(snapst.PendingSecurity.SideInfo, DeepEquals, snapsup.SideInfo)
 			c.Check(snapst.PendingSecurity.Components, DeepEquals, csis)
 		}
-		snapstate.Set(s.state, snapsup.InstanceName().String(), &snapst)
+		snapstate.Set(s.state, snapsup.InstanceName(), &snapst)
 		c.Check(ifacestate.OnSnapLinkageChanged(s.state, snapsup), IsNil)
 
 		if opts.linkSnapRestarts {
@@ -2577,16 +2578,16 @@ func (s *interfaceManagerSuite) addSetupSnapSecurityChangeWithOptions(c *C, snap
 		s.state.Lock()
 		defer s.state.Unlock()
 		var snapst snapstate.SnapState
-		err := snapstate.Get(s.state, snapsup.InstanceName().String(), &snapst)
+		err := snapstate.Get(s.state, snapsup.InstanceName(), &snapst)
 		if err != nil && !errors.Is(err, state.ErrNoState) {
 			return err
 		}
 		if opts.install {
 			// unlink completely
-			snapstate.Set(s.state, snapsup.InstanceName().String(), nil)
+			snapstate.Set(s.state, snapsup.InstanceName(), nil)
 		} else {
 			snapst.Active = false
-			snapstate.Set(s.state, snapsup.InstanceName().String(), &snapst)
+			snapstate.Set(s.state, snapsup.InstanceName(), &snapst)
 		}
 		// this is realistic and will move PendingSecurity.SideInfo
 		// on undo already to the previous revision, this should
@@ -2596,9 +2597,9 @@ func (s *interfaceManagerSuite) addSetupSnapSecurityChangeWithOptions(c *C, snap
 		if !opts.install {
 			// perturb things to make sure undo-setup-profiles
 			// sets the right value
-			c.Assert(snapstate.Get(s.state, snapsup.InstanceName().String(), &snapst), IsNil)
+			c.Assert(snapstate.Get(s.state, snapsup.InstanceName(), &snapst), IsNil)
 			snapst.PendingSecurity.SideInfo = &snap.SideInfo{}
-			snapstate.Set(s.state, snapsup.InstanceName().String(), &snapst)
+			snapstate.Set(s.state, snapsup.InstanceName(), &snapst)
 		}
 		return nil
 	})
@@ -2606,13 +2607,13 @@ func (s *interfaceManagerSuite) addSetupSnapSecurityChangeWithOptions(c *C, snap
 	s.mockLinkComponent(c)
 
 	var snapst snapstate.SnapState
-	err := snapstate.Get(s.state, snapsup.InstanceName().String(), &snapst)
+	err := snapstate.Get(s.state, snapsup.InstanceName(), &snapst)
 	if err != nil && !errors.Is(err, state.ErrNoState) {
 		panic(err)
 	}
 	if snapst.IsInstalled() {
 		snapst.Active = opts.active
-		snapstate.Set(s.state, snapsup.InstanceName().String(), &snapst)
+		snapstate.Set(s.state, snapsup.InstanceName(), &snapst)
 	}
 
 	change := s.state.NewChange("test", "")
@@ -4266,12 +4267,12 @@ slots:
 
 	// Alter the state of producer and consumer snaps to get new revisions.
 	s.state.Lock()
-	for _, snapName := range []string{"producer", "consumer"} {
+	for _, snapName := range []naming.InstanceName{"producer", "consumer"} {
 		snapstate.Set(s.state, snapName, &snapstate.SnapState{
 			Active: true,
 			Sequence: snapstatetest.NewSequenceFromSnapSideInfos([]*snap.SideInfo{
-				{Revision: snap.R(1), RealName: snapName},
-				{Revision: snap.R(2), RealName: snapName},
+				{Revision: snap.R(1), RealName: snapName.SnapName().String()},
+				{Revision: snap.R(2), RealName: snapName.SnapName().String()},
 			}),
 			Current:  snap.R(2),
 			SnapType: string("app"),
@@ -4377,12 +4378,12 @@ slots:
 
 	// Alter the state of producer and consumer snaps to get new revisions.
 	s.state.Lock()
-	for _, snapName := range []string{"producer", "consumer"} {
-		snapstate.Set(s.state, snapName, &snapstate.SnapState{
+	for _, instanceName := range []naming.InstanceName{"producer", "consumer"} {
+		snapstate.Set(s.state, instanceName, &snapstate.SnapState{
 			Active: true,
 			Sequence: snapstatetest.NewSequenceFromSnapSideInfos([]*snap.SideInfo{
-				{Revision: snap.R(1), RealName: snapName},
-				{Revision: snap.R(2), RealName: snapName},
+				{Revision: snap.R(1), RealName: instanceName.SnapName().String()},
+				{Revision: snap.R(2), RealName: instanceName.SnapName().String()},
 			}),
 			Current:  snap.R(2),
 			SnapType: string("app"),
@@ -5139,7 +5140,7 @@ func (s *interfaceManagerSuite) mockComponentForSnap(c *C, compName string, comp
 	defer s.state.Unlock()
 
 	var snapst snapstate.SnapState
-	c.Assert(snapstate.Get(s.state, snapInfo.InstanceName().String(), &snapst), IsNil)
+	c.Assert(snapstate.Get(s.state, snapInfo.InstanceName(), &snapst), IsNil)
 
 	snapst.Sequence.AddComponentForRevision(snapInfo.Revision, &sequence.ComponentState{
 		SideInfo: &snap.ComponentSideInfo{
@@ -5149,7 +5150,7 @@ func (s *interfaceManagerSuite) mockComponentForSnap(c *C, compName string, comp
 		CompType: snap.StandardComponent,
 	})
 
-	snapstate.Set(s.state, snapInfo.InstanceName().String(), &snapst)
+	snapstate.Set(s.state, snapInfo.InstanceName(), &snapst)
 
 	return compInfo
 }
@@ -5286,7 +5287,7 @@ func (s *interfaceManagerSuite) TestSetupProfilesOfAffectedSnapWithComponents(c 
 
 	s.state.Lock()
 	var snapst snapstate.SnapState
-	c.Assert(snapstate.Get(s.state, snapInfo.InstanceName().String(), &snapst), IsNil)
+	c.Assert(snapstate.Get(s.state, snapInfo.InstanceName(), &snapst), IsNil)
 
 	// add a preexisting component to make sure that we create an app set that
 	// includes it
@@ -5301,7 +5302,7 @@ func (s *interfaceManagerSuite) TestSetupProfilesOfAffectedSnapWithComponents(c 
 	// add a component to the affected snap, we should see this in the final
 	// call to Setup in the backend
 	var coreSnapst snapstate.SnapState
-	c.Assert(snapstate.Get(s.state, coreSnapInfo.InstanceName().String(), &coreSnapst), IsNil)
+	c.Assert(snapstate.Get(s.state, coreSnapInfo.InstanceName(), &coreSnapst), IsNil)
 	coreSnapst.Sequence.AddComponentForRevision(snapInfo.Revision, &sequence.ComponentState{
 		SideInfo: &snap.ComponentSideInfo{
 			Component: naming.NewComponentRef(snapInfo.SnapName(), "comp"),
@@ -5310,8 +5311,8 @@ func (s *interfaceManagerSuite) TestSetupProfilesOfAffectedSnapWithComponents(c 
 		CompType: snap.StandardComponent,
 	})
 
-	snapstate.Set(s.state, snapInfo.InstanceName().String(), &snapst)
-	snapstate.Set(s.state, coreSnapInfo.InstanceName().String(), &coreSnapst)
+	snapstate.Set(s.state, snapInfo.InstanceName(), &snapst)
+	snapstate.Set(s.state, coreSnapInfo.InstanceName(), &coreSnapst)
 
 	s.state.Unlock()
 
@@ -5641,7 +5642,7 @@ func (s *interfaceManagerSuite) testDoDiscardConns(c *C, snapName string) {
 	})
 }
 
-func (s *interfaceManagerSuite) testUndoDiscardConns(c *C, snapName string) {
+func (s *interfaceManagerSuite) testUndoDiscardConns(c *C, instanceName naming.InstanceName) {
 	s.manager(c)
 
 	s.state.Lock()
@@ -5651,11 +5652,11 @@ func (s *interfaceManagerSuite) testUndoDiscardConns(c *C, snapName string) {
 	})
 
 	// Store empty snap state. This snap has an empty sequence now.
-	snapstate.Set(s.state, snapName, &snapstate.SnapState{})
+	snapstate.Set(s.state, instanceName, &snapstate.SnapState{})
 	s.state.Unlock()
 
 	// Run the discard-conns task and let it finish
-	change, t := s.addDiscardConnsChange(snapName)
+	change, t := s.addDiscardConnsChange(instanceName.String())
 	s.state.Lock()
 	terr := s.state.NewTask("error-trigger", "provoking undo")
 	terr.WaitFor(t)
@@ -6950,9 +6951,9 @@ hooks:
 
 	s.state.Lock()
 	var snapst snapstate.SnapState
-	c.Assert(snapstate.Get(s.state, producerInfo.InstanceName().String(), &snapst), IsNil)
+	c.Assert(snapstate.Get(s.state, producerInfo.InstanceName(), &snapst), IsNil)
 	snapst.Active = false
-	snapstate.Set(s.state, producerInfo.InstanceName().String(), &snapst)
+	snapstate.Set(s.state, producerInfo.InstanceName(), &snapst)
 
 	change := s.state.NewChange("test", "")
 	task := s.state.NewTask("setup-profiles", "")
@@ -6980,7 +6981,7 @@ hooks:
 		CanDelayEffects: false,
 	})
 
-	c.Assert(snapstate.Get(s.state, producerInfo.InstanceName().String(), &snapst), IsNil)
+	c.Assert(snapstate.Get(s.state, producerInfo.InstanceName(), &snapst), IsNil)
 	c.Assert(snapst.PendingSecurity, NotNil)
 	c.Check(snapst.PendingSecurity.SideInfo.Revision, Equals, updatedInfo.Revision)
 }
@@ -7167,12 +7168,12 @@ func (s *interfaceManagerSuite) TestUndoSetupProfilesOnRefreshClassicToStrictUse
 	// Mark the installed revision as classic in the state flags.
 	s.state.Lock()
 	var snapst snapstate.SnapState
-	c.Assert(snapstate.Get(s.state, oldSnapInfo.InstanceName().String(), &snapst), IsNil)
+	c.Assert(snapstate.Get(s.state, oldSnapInfo.InstanceName(), &snapst), IsNil)
 	snapst.Flags.Classic = true
 	// Make the snap inactive so prepare-profiles will record PendingSecurity
 	// for the refresh attempt.
 	snapst.Active = false
-	snapstate.Set(s.state, oldSnapInfo.InstanceName().String(), &snapst)
+	snapstate.Set(s.state, oldSnapInfo.InstanceName(), &snapst)
 	s.state.Unlock()
 
 	// Mock a new revision that is strict.
@@ -7991,6 +7992,100 @@ func (s *interfaceManagerSuite) TestInitInterfacesRequestsManagerError(c *C) {
 	c.Check(warns[0].String(), Matches, fmt.Sprintf(`cannot start prompting backend: %v; prompting will be inactive until snapd is restarted`, createError))
 }
 
+func (s *interfaceManagerSuite) TestStartUpPreseedAppArmorCheckError(c *C) {
+	errCheck := fmt.Errorf("cannot preseed apparmor profiles: custom assessment")
+	restore := ifacestate.MockPreseedAppArmorCheck(func() error {
+		return errCheck
+	})
+	defer restore()
+
+	mgr, err := ifacestate.Manager(s.state, nil, nil, s.o.TaskRunner(), nil, nil)
+	c.Assert(err, IsNil)
+
+	err = mgr.StartUp()
+	c.Check(err, Equals, errCheck)
+}
+
+func (s *interfaceManagerSuite) TestStartUpPreseedAppArmorCheck(c *C) {
+	// Run the real preseedAppArmorCheck with the level assessed from mocked
+	// kernel and parser features, checking that it only fails while
+	// preseeding with an explicitly provided AppArmor features directory,
+	// and that it rejects a level below partial while accepting partial and
+	// full.
+	requiredKernel := []string{"file"}
+	requiredParser := []string{"unsafe"}
+	preferredKernel := []string{"caps", "dbus", "domain", "file", "mount", "namespaces", "network", "ptrace", "signal"}
+	tests := []struct {
+		name           string
+		preseeding     bool
+		featuresDir    string
+		kernelFeatures []string
+		parserFeatures []string
+		parserError    error
+		expectedErr    string
+	}{
+		{
+			name:       "no features dir while preseeding",
+			preseeding: true,
+		},
+		{
+			name: "no features dir, not preseeding",
+		},
+		{
+			name:           "partial level while preseeding",
+			preseeding:     true,
+			featuresDir:    "/aa-features",
+			kernelFeatures: requiredKernel,
+			parserFeatures: requiredParser,
+		},
+		{
+			name:           "full level while preseeding",
+			preseeding:     true,
+			featuresDir:    "/aa-features",
+			kernelFeatures: preferredKernel,
+			parserFeatures: requiredParser,
+		},
+		{
+			name:           "unusable level while preseeding",
+			preseeding:     true,
+			featuresDir:    "/aa-features",
+			kernelFeatures: requiredKernel,
+			parserFeatures: []string{},
+			expectedErr:    `cannot preseed apparmor profiles: apparmor_parser is available but required parser features are missing: unsafe`,
+		},
+		{
+			name:           "unsupported level while preseeding",
+			preseeding:     true,
+			featuresDir:    "/aa-features",
+			kernelFeatures: requiredKernel,
+			parserError:    os.ErrNotExist,
+			expectedErr:    `cannot preseed apparmor profiles: apparmor_parser not found`,
+		},
+		{
+			name:           "features dir set, not preseeding",
+			featuresDir:    "/aa-features",
+			kernelFeatures: requiredKernel,
+			parserError:    os.ErrNotExist,
+		},
+	}
+	for _, tc := range tests {
+		c.Logf("test case: %q", tc.name)
+		restore := snapdenv.MockPreseeding(tc.preseeding)
+		restoreFeatures := apparmor.MockFeatures(tc.kernelFeatures, nil, tc.parserFeatures, tc.parserError)
+		os.Setenv(snapdenv.EnvPreseedAppArmorFeaturesDir, tc.featuresDir)
+		restoreDir := func() { os.Unsetenv(snapdenv.EnvPreseedAppArmorFeaturesDir) }
+		err := ifacestate.PreseedAppArmorCheck()
+		restoreDir()
+		restoreFeatures()
+		restore()
+		if tc.expectedErr == "" {
+			c.Check(err, IsNil)
+			continue
+		}
+		c.Check(err, ErrorMatches, tc.expectedErr)
+	}
+}
+
 func (s *interfaceManagerSuite) TestShutDownInterfacesRequestsManager(c *C) {
 	shutDownCount := 0
 	restore := ifacestate.MockInterfacesRequestsManagerShutDown(func(m *apparmorprompting.InterfacesRequestsManager) {
@@ -8111,13 +8206,13 @@ plugs:
 	s.state.Lock()
 	defer s.state.Unlock()
 
-	for name, expected := range map[string]bool{
+	for name, expected := range map[naming.InstanceName]bool{
 		"consumer_ok":  false,
 		"consumer_nok": true,
 	} {
 		var snapst snapstate.SnapState
 		c.Assert(snapstate.Get(s.state, name, &snapst), IsNil)
-		c.Check(snapst.AllowUnsupportedInstances, Equals, expected, Commentf(name))
+		c.Check(snapst.AllowUnsupportedInstances, Equals, expected, Commentf(name.String()))
 	}
 }
 
@@ -9296,7 +9391,79 @@ func (u *udevMonitorMock) Stop() error {
 	return nil
 }
 
+// enableHotplug turns the experimental hotplug feature on, which the udev
+// monitor serves
+func (s *interfaceManagerSuite) enableHotplug(c *C) {
+	s.state.Lock()
+	defer s.state.Unlock()
+	tr := config.NewTransaction(s.state)
+	c.Assert(tr.Set("core", "experimental.hotplug", true), IsNil)
+	tr.Commit()
+}
+
+// udevMonitorSystem makes a system with a system snap, and counts the udev
+// monitors created
+func (s *interfaceManagerSuite) udevMonitorSystem(c *C) (created *int) {
+	created = new(int)
+	s.state.Lock()
+	snapstate.Set(s.state, "core", &snapstate.SnapState{
+		Active: true,
+		Sequence: snapstatetest.NewSequenceFromSnapSideInfos([]*snap.SideInfo{
+			{RealName: "core", Revision: snap.R(1)},
+		}),
+		Current:  snap.R(1),
+		SnapType: "os",
+	})
+	s.state.Unlock()
+	s.mockSnap(c, coreSnapYaml)
+	s.AddCleanup(ifacestate.MockUDevInitRetryTimeout(0 * time.Second))
+	s.AddCleanup(ifacestate.MockCreateUDevMonitor(func(udevmonitor.DeviceAddedFunc, udevmonitor.DeviceRemovedFunc, udevmonitor.EnumerationDoneFunc) udevmonitor.Interface {
+		*created++
+		return &udevMonitorMock{}
+	}))
+	mgr, err := ifacestate.Manager(s.state, nil, nil, s.o.TaskRunner(), nil, nil)
+	c.Assert(err, IsNil)
+	s.o.AddManager(mgr)
+	c.Assert(s.o.StartUp(), IsNil)
+	return created
+}
+
+// with the hotplug feature off (the default) and no hotplug slots,
+// the udev monitor is not started
+func (s *interfaceManagerSuite) TestUDevMonitorNotStartedWithoutHotplug(c *C) {
+	created := s.udevMonitorSystem(c)
+	for i := 0; i < 5; i++ {
+		c.Assert(s.se.Ensure(), IsNil)
+	}
+	c.Check(*created, Equals, 0)
+
+	// turning the feature on starts it with a later Ensure
+	s.enableHotplug(c)
+	c.Assert(s.se.Ensure(), IsNil)
+	c.Check(*created, Equals, 1)
+	s.se.Stop()
+}
+
+// hotplug slots left from when the feature was on start it, so that the
+// enumeration removes the slots of the devices that are gone
+func (s *interfaceManagerSuite) TestUDevMonitorStartedForHotplugSlotsLeft(c *C) {
+	created := s.udevMonitorSystem(c)
+	s.state.Lock()
+	s.state.Set("hotplug-slots", map[string]any{
+		"hotplugslot": map[string]any{
+			"name":        "hotplugslot",
+			"interface":   "test",
+			"hotplug-key": "1234",
+		}})
+	s.state.Unlock()
+
+	c.Assert(s.se.Ensure(), IsNil)
+	c.Check(*created, Equals, 1)
+	s.se.Stop()
+}
+
 func (s *interfaceManagerSuite) TestUDevMonitorInit(c *C) {
+	s.enableHotplug(c)
 	u := udevMonitorMock{}
 	st := s.state
 	st.Lock()
@@ -9336,6 +9503,7 @@ func (s *interfaceManagerSuite) TestUDevMonitorInit(c *C) {
 }
 
 func (s *interfaceManagerSuite) TestUDevMonitorInitErrors(c *C) {
+	s.enableHotplug(c)
 	u := udevMonitorMock{
 		ConnectError: fmt.Errorf("Connect failed"),
 	}
@@ -9386,6 +9554,7 @@ func (s *interfaceManagerSuite) TestUDevMonitorInitErrors(c *C) {
 }
 
 func (s *interfaceManagerSuite) TestUDevMonitorInitWaitsForCore(c *C) {
+	s.enableHotplug(c)
 	restoreTimeout := ifacestate.MockUDevInitRetryTimeout(0 * time.Second)
 	defer restoreTimeout()
 
@@ -9726,8 +9895,8 @@ func (s *interfaceManagerSuite) TestHotplugAutoconnectConflictRetry(c *C) {
 }
 
 // mockConsumer mocks a consumer snap and its single plug in the repository
-func mockConsumer(c *C, st *state.State, repo *interfaces.Repository, snapYaml, consumerSnapName, plugName string) {
-	si := &snap.SideInfo{RealName: consumerSnapName, Revision: snap.R(1)}
+func mockConsumer(c *C, st *state.State, repo *interfaces.Repository, snapYaml string, consumerSnapName naming.InstanceName, plugName string) {
+	si := &snap.SideInfo{RealName: consumerSnapName.SnapName().String(), Revision: snap.R(1)}
 	consumer := ifacetest.MockSnapAndAppSet(c, snapYaml, nil, si)
 	c.Assert(consumer.Info().Plugs[plugName], NotNil)
 	c.Assert(repo.AddAppSet(consumer), IsNil)
@@ -11933,7 +12102,7 @@ version: 1.0
 	})
 
 	// need to mark snap as inactive (which it would be during unlink)
-	for _, sn := range []string{"consumer2", "producer2"} {
+	for _, sn := range []naming.InstanceName{"consumer2", "producer2"} {
 		var snapst snapstate.SnapState
 		err = snapstate.Get(s.state, sn, &snapst)
 		c.Assert(err, IsNil)
@@ -12139,7 +12308,7 @@ plugs:
 	s.state.Lock()
 	defer s.state.Unlock()
 
-	snapstate.Set(s.state, name, &snapstate.SnapState{
+	snapstate.Set(s.state, naming.InstanceName(name), &snapstate.SnapState{
 		Sequence: snapstatetest.NewSequenceFromSnapSideInfos([]*snap.SideInfo{si}),
 		Current:  snap.R(1),
 		Active:   true,
@@ -12169,7 +12338,7 @@ plugs:
 	s.state.Set("conns", conns)
 }
 
-func (s *interfaceManagerSuite) testDoSetupProfilesForMultiConnectedPlugOnRefresh(c *C, refreshedSnap string) (consideredConns []string) {
+func (s *interfaceManagerSuite) testDoSetupProfilesForMultiConnectedPlugOnRefresh(c *C, refreshedSnap naming.InstanceName) (consideredConns []string) {
 	// Have a plug connected to two slots. And second witness plug on a different snap.
 	s.state.Lock()
 	s.state.Set("conns", map[string]any{
@@ -12262,7 +12431,7 @@ slots:
 			} else {
 				name := appSet.InstanceName()
 				switch {
-				case refreshedSnap == name.String():
+				case refreshedSnap == name:
 					c.Check(sctx, DeepEquals, interfaces.SetupContext{Reason: interfaces.SnapSetupReasonOwnUpdate})
 				case refreshedSnap == "consumer" && (name == "producer" || name == "producer2"):
 					// Both slot provider snaps are affected by an update of connected consumer
@@ -12300,8 +12469,8 @@ slots:
 	snapstate.Set(s.state, refreshedSnap, &snapstate.SnapState{
 		Active: true,
 		Sequence: snapstatetest.NewSequenceFromSnapSideInfos([]*snap.SideInfo{
-			{Revision: snap.R(1), RealName: refreshedSnap},
-			{Revision: snap.R(2), RealName: refreshedSnap},
+			{Revision: snap.R(1), RealName: refreshedSnap.SnapName().String()},
+			{Revision: snap.R(2), RealName: refreshedSnap.SnapName().String()},
 		}),
 		Current:  snap.R(2),
 		SnapType: string("app"),
@@ -12313,7 +12482,7 @@ slots:
 	change := s.state.NewChange("test", "")
 	task := s.state.NewTask("setup-profiles", "")
 	task.Set("snap-setup", &snapstate.SnapSetup{
-		SideInfo: &snap.SideInfo{RealName: refreshedSnap, Revision: snap.R(2)}})
+		SideInfo: &snap.SideInfo{RealName: refreshedSnap.SnapName().String(), Revision: snap.R(2)}})
 	change.AddTask(task)
 	s.state.Unlock()
 
@@ -12340,7 +12509,7 @@ func (s *interfaceManagerSuite) TestDoSetupProfilesForMultiConnectedPlugConsumer
 	c.Check(consideredConns, DeepEquals, []string{"consumer:plug producer2:slot", "consumer:plug producer:slot"})
 }
 
-func (s *interfaceManagerSuite) testDoSetupProfilesForCyclicallyConenctedSnap(c *C, refreshedSnap string) (consideredConns []string) {
+func (s *interfaceManagerSuite) testDoSetupProfilesForCyclicallyConenctedSnap(c *C, refreshedSnap naming.InstanceName) (consideredConns []string) {
 	// We have a cyclic connection between the producer and consumer, spiced up
 	// with producer2 carrying a single connection
 	s.state.Lock()
@@ -12425,7 +12594,7 @@ plugs:
 			} else {
 				name := appSet.InstanceName()
 				switch {
-				case refreshedSnap == name.String():
+				case refreshedSnap == name:
 					c.Check(sctx, DeepEquals, interfaces.SetupContext{Reason: interfaces.SnapSetupReasonOwnUpdate})
 				case refreshedSnap == "consumer" && name == "producer2":
 					c.Check(sctx, DeepEquals, interfaces.SetupContext{Reason: interfaces.SnapSetupReasonConnectedPlugConsumerUpdate})
@@ -12463,8 +12632,8 @@ plugs:
 	snapstate.Set(s.state, refreshedSnap, &snapstate.SnapState{
 		Active: true,
 		Sequence: snapstatetest.NewSequenceFromSnapSideInfos([]*snap.SideInfo{
-			{Revision: snap.R(1), RealName: refreshedSnap},
-			{Revision: snap.R(2), RealName: refreshedSnap},
+			{Revision: snap.R(1), RealName: refreshedSnap.SnapName().String()},
+			{Revision: snap.R(2), RealName: refreshedSnap.SnapName().String()},
 		}),
 		Current:  snap.R(2),
 		SnapType: string("app"),
@@ -12476,7 +12645,7 @@ plugs:
 	change := s.state.NewChange("test", "")
 	task := s.state.NewTask("setup-profiles", "")
 	task.Set("snap-setup", &snapstate.SnapSetup{
-		SideInfo: &snap.SideInfo{RealName: refreshedSnap, Revision: snap.R(2)}})
+		SideInfo: &snap.SideInfo{RealName: refreshedSnap.SnapName().String(), Revision: snap.R(2)}})
 	change.AddTask(task)
 	s.state.Unlock()
 

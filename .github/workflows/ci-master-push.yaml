@@ -143,7 +143,7 @@ jobs:
     - name: Fuzz go unit tests
       uses: ./.github/actions/go-fuzz
       with:
-        fuzzing-search-dir: confdb
+        fuzzing-search-dirs: confdb snap/naming
         fuzz-only-if-package-has-changed-files: false
 
   code-coverage:
@@ -192,11 +192,11 @@ jobs:
     strategy:
       matrix:
         runs-on:
-          - '["ubuntu-24.04"]'
-          - '["ubuntu-24.04-arm"]'
+          - '["ubuntu-26.04"]'
+          - '["ubuntu-26.04-arm"]'
         toolchain:
           - default
           - FIPS
         exclude:
-          - runs-on: '["ubuntu-24.04-arm"]'
+          - runs-on: '["ubuntu-26.04-arm"]'
             toolchain: FIPS

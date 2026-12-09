@@ -105,6 +105,8 @@ var (
 	GetSystemKeyRetryCount = getSystemKeyRetryCount
 
 	ComposeSubCmd = composeSubCmd
+
+	ClosestCommand = closestCommand
 )
 
 func HiddenCmd(descr string, completeHidden bool) *cmdInfo {
@@ -153,6 +155,7 @@ var (
 	MaybePrintBuildDate         = (*infoWriter).maybePrintBuildDate
 	MaybePrintLinks             = (*infoWriter).maybePrintLinks
 	MaybePrintBase              = (*infoWriter).maybePrintBase
+	MaybePrintBuildBase         = (*infoWriter).maybePrintBuildBase
 	MaybePrintPath              = (*infoWriter).maybePrintPath
 	MaybePrintSum               = (*infoWriter).maybePrintSum
 	MaybePrintCohortKey         = (*infoWriter).maybePrintCohortKey

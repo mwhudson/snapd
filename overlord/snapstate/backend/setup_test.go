@@ -167,7 +167,7 @@ func (s *setupSuite) TestSetupDoUndoInstance(c *C) {
 
 func makeTestSnapAndIntegrityData(c *C, snapYamlContent, rootHash string) string {
 	snapPath := makeTestSnap(c, snapYamlContent)
-	integrityFileName := strings.TrimSuffix(snapPath, ".snap") + ".dmverity_" + rootHash
+	integrityFileName := strings.TrimSuffix(snapPath, ".snap") + "_" + rootHash + ".dmverity"
 	c.Assert(os.WriteFile(integrityFileName, nil, 0644), IsNil)
 	return snapPath
 }
@@ -193,7 +193,7 @@ func (s *setupSuite) testSetupWithIntegrityData(c *C, variant string) {
 	c.Check(snapType, Equals, snap.TypeApp)
 
 	snapFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14.snap")
-	integrityFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14.dmverity_aaa")
+	integrityFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14_aaa.dmverity")
 
 	// after setup the snap and integrity files are copied to the right dir
 	c.Assert(snapFilePath, testutil.FilePresent)
@@ -203,7 +203,7 @@ func (s *setupSuite) testSetupWithIntegrityData(c *C, variant string) {
 	mup := systemd.MountUnitPath(filepath.Join(dirs.StripRootDir(dirs.SnapMountDir), "hello/14"))
 	c.Assert(mup, testutil.FileMatches, fmt.Sprintf("(?ms).*^Where=%s", filepath.Join(dirs.StripRootDir(dirs.SnapMountDir), "hello/14")))
 	c.Assert(mup, testutil.FileMatches, "(?ms).*^What=/var/lib/snapd/snaps/hello_14.snap")
-	c.Assert(mup, testutil.FileMatches, "(?ms).*^Options=.*verity.roothash=aaa,verity.hashdevice=/var/lib/snapd/snaps/hello_14.dmverity_aaa")
+	c.Assert(mup, testutil.FileMatches, "(?ms).*^Options=.*verity.roothash=aaa,verity.hashdevice=/var/lib/snapd/snaps/hello_14_aaa.dmverity")
 
 	minInfo := snap.MinimalPlaceInfo("hello", snap.R(14))
 	// mount dir was created
@@ -256,7 +256,7 @@ func (s *setupSuite) TestRemoveSnapFilesRemovesIntegrityDataBeforeSnap(c *C) {
 	c.Assert(err, IsNil)
 
 	snapFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14.snap")
-	integrityFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14.dmverity_aaa")
+	integrityFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14_aaa.dmverity")
 
 	// the presence of the snap file is what triggers integrity data cleanup,
 	// so it must outlive the integrity files to be robust against restarts
@@ -296,7 +296,7 @@ func (s *setupSuite) TestRemoveSnapFilesKeepsSnapOnIntegrityDataRemovalError(c *
 	c.Assert(err, IsNil)
 
 	snapFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14.snap")
-	integrityFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14.dmverity_aaa")
+	integrityFilePath := filepath.Join(dirs.SnapBlobDir, "hello_14_aaa.dmverity")
 
 	restore := backend.MockOsRemoveAll(func(path string) error {
 		if path == integrityFilePath {
@@ -337,7 +337,7 @@ func (s *setupSuite) TestSetupSnapWithIntegrityDataFileMissing(c *C) {
 	}
 
 	_, _, err := s.be.SetupSnap(snapPath, "hello_instance", &si, mockDev, setupOpts, progress.Null)
-	c.Check(err, ErrorMatches, "link .*/hello_1.0_all.dmverity_aaa .*/var/lib/snapd/snaps/hello_instance_14.dmverity_aaa: no such file or directory")
+	c.Check(err, ErrorMatches, "link .*/hello_1.0_all_aaa.dmverity .*/var/lib/snapd/snaps/hello_instance_14_aaa.dmverity: no such file or directory")
 }
 
 func (s *setupSuite) TestSetupDoUndoKernel(c *C) {
@@ -905,7 +905,7 @@ func (s *setupSuite) TestSetupAndRemoveKernelSnapSetup(c *C) {
 }
 
 func (s *setupSuite) TestSetupKernelSnapPlumbsComponentsAndRegenerate(c *C) {
-	ksnap := "kernel"
+	const ksnap = "kernel"
 	kernRev := snap.R(33)
 	currentComps := createKModsComps(c, 1, 2, ksnap, kernRev)
 
@@ -938,7 +938,7 @@ func (s *setupSuite) TestSetupKernelSnapPlumbsDynamicModulesWithNoComponents(c *
 	// currentComps is non-empty - otherwise a kernel using dynamic-modules
 	// with zero installed components would have that content silently
 	// dropped from a Regenerate-mode candidate tree.
-	ksnap := "kernel"
+	const ksnap = "kernel"
 	kernRev := snap.R(33)
 
 	metadir := filepath.Join(dirs.SnapMountDir, "kernel/33/meta")
@@ -971,7 +971,7 @@ func (s *setupSuite) TestSetupKernelSnapRejectsComponentsWithoutRegenerate(c *C)
 	// install it must be rejected rather than silently wired into the
 	// candidate tree (see the TODO in SetupKernelSnap about jointly
 	// installing components, which is not supported yet).
-	ksnap := "kernel"
+	const ksnap = "kernel"
 	kernRev := snap.R(33)
 	currentComps := createKModsComps(c, 1, 2, ksnap, kernRev)
 
@@ -986,7 +986,7 @@ func (s *setupSuite) TestSetupKernelSnapRejectsComponentsWithoutRegenerate(c *C)
 }
 
 func (s *setupSuite) TestSetupKernelSnapRejectsUnsupportedReason(c *C) {
-	ksnap := "kernel"
+	const ksnap = "kernel"
 	kernRev := snap.R(33)
 
 	r := backend.MockKernelEnsureKernelDriversTree(func(kMntPts kernel.MountPoints, compsMntPts []kernel.ModulesCompMountPoints, destDir string, mode kernel.KernelDriversTreeMode) error {
@@ -1073,7 +1073,7 @@ func (s *setupSuite) TestSetupAndRemoveKernelModulesComponents(c *C) {
 }
 
 func (s *setupSuite) TestSetupKernelModulesComponentsNoComps(c *C) {
-	ksnap := "kernel"
+	const ksnap = "kernel"
 	kernRev := snap.R(33)
 	toInstall := createKModsComps(c, 1, 1, ksnap, kernRev)
 
@@ -1225,7 +1225,7 @@ func (s *setupSuite) testSetupKernelModulesComponents(c *C, toInstall, installed
 	c.Assert(os.MkdirAll(modsdir, 0755), IsNil)
 
 	// Run kernel set-up
-	err := s.be.SetupKernelSnap(ksnap, kernRev, nil, backend.SetupKernelForInstall, progress.Null)
+	err := s.be.SetupKernelSnap(naming.InstanceName(ksnap), kernRev, nil, backend.SetupKernelForInstall, progress.Null)
 	c.Assert(err, IsNil)
 
 	// Run modules set-up
@@ -1244,7 +1244,7 @@ func (s *setupSuite) testSetupKernelModulesComponents(c *C, toInstall, installed
 }
 
 func (s *setupSuite) TestSetupKernelModulesComponentsRevert(c *C) {
-	ksnap := "mykernel"
+	const ksnap = "mykernel"
 	kernRev := snap.R(33)
 
 	bloader := bootloadertest.Mock("mock", c.MkDir())
